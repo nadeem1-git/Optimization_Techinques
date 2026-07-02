@@ -1,0 +1,49 @@
+# PySpark Optimization Techniques on Databricks
+
+A hands-on project demonstrating 10 commonly used PySpark optimization techniques, built and tested on Databricks Community Edition (Serverless compute) using the NYC Yellow Taxi Trip dataset (~2.96M rows, January 2024).
+
+## Dataset
+
+- **Yellow Taxi Trip Records (Jan 2024, Parquet):**
+  https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2024-01.parquet
+- **Taxi Zone Lookup (CSV):**
+  https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv
+
+> Data files are not included in this repo (too large / bad practice to commit). Download them from the links above before running the notebook.
+
+## Environment
+
+- Databricks Community Edition
+- Serverless compute (Spark Connect + Photon engine)
+- Note: Some manual optimization APIs (`.cache()`, `broadcast()`, `spark.conf.set/get` for internal engine configs) are **not available on Serverless compute**, since Spark Connect only exposes a restricted client API. Where this applies, the code includes an explanation of why, and what Databricks does automatically instead.
+
+## Techniques Covered
+
+| # | Technique | Result | Notes |
+|---|---|---|---|
+| 1 | Parquet vs CSV (columnar format + predicate pushdown) | **4.91x faster** | Confirmed via `PushedFilters` in explain plan |
+| 2 | `repartition()` vs single partition | **1.6x faster** | Shuffle cost paid off via parallelism |
+| 3 | `coalesce()` (contrast) | No improvement | Can only merge partitions, not redistribute |
+| 4 | Caching / persisting | Not available on Serverless | Databricks manages disk caching automatically |
+| 5 | Broadcast joins | Automatic via Photon | Confirmed `PhotonBroadcastHashJoin` in plan |
+| 6 | Avoiding UDFs | **16.31x faster** | UDFs bypass Photon's vectorized engine entirely |
+| 7 | Adaptive Query Execution (AQE) | Active, confirmed via plan | Config flags not readable on Serverless |
+| 8 | Salting (manual skew handling) | Slower on this dataset (expected) | Only pays off at extreme skew scale |
+| 9 | Column pruning | Demonstrated separately | Parquet reads only selected columns |
+| 10 | Photon engine auto-optimization | Observed throughout | Every plan confirmed "fully supported by Photon" |
+
+## Key Takeaways
+
+- On Databricks Serverless, several optimizations (broadcast join selection, AQE, partition coalescing) are handled automatically by the Photon engine — manual tuning knobs are intentionally restricted.
+- The largest measured win was **avoiding Python UDFs (16.31x)** — UDFs silently disable Photon's vectorized execution for that computation.
+- Not every "textbook" optimization helps at small scale — coalesce and salting showed no benefit here, which is itself a correct and expected finding on a ~3M row dataset.
+
+## How to Run
+
+1. Upload `yellow_tripdata_2024-01.parquet` and `taxi_zone_lookup.csv` to a Unity Catalog Volume in your Databricks workspace.
+2. Update the file paths in the notebook/script to match your volume location.
+3. Run cells sequentially — each is labeled by technique.
+
+## Files
+
+- `optimization_techniques.py` — all 10 techniques, one per cell/section, with explanations for Serverless-restricted APIs.
